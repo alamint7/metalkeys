@@ -43,6 +43,9 @@ class TypewriterInputMethodService : InputMethodService() {
     private lateinit var keyboardDeck: FrameLayout
     private lateinit var mechanismView: TypewriterMechanismView
     private lateinit var rowsContainer: LinearLayout
+    private val ghostKeyViews = mutableMapOf<Char, TextView>()
+    private val ghostKeyPressBackgrounds = mutableMapOf<TextView, Drawable>()
+    private val ghostKeyBaseBackgrounds = mutableMapOf<TextView, Drawable>()
 
     private var currentMode: KeyboardMode = KeyboardMode.ENGLISH
     private var lastTextMode: KeyboardMode = KeyboardMode.ENGLISH
@@ -355,6 +358,9 @@ class TypewriterInputMethodService : InputMethodService() {
 
     private fun renderRows() {
         rowsContainer.removeAllViews()
+        ghostKeyViews.clear()
+        ghostKeyPressBackgrounds.clear()
+        ghostKeyBaseBackgrounds.clear()
         val rows = KeyboardLayouts.getRows(currentMode, shifted)
 
         for ((rowIndex, row) in rows.withIndex()) {
@@ -413,6 +419,15 @@ class TypewriterInputMethodService : InputMethodService() {
                     }
                     isClickable = true
                     isFocusable = false
+                }
+
+                ghostKeyPressBackgrounds[keyView] = pressBg
+                ghostKeyBaseBackgrounds[keyView] = baseBg
+                if (spec.code == "SPACE") {
+                    ghostKeyViews[' '] = keyView
+                } else if (spec.code.isEmpty() && spec.output.isNotEmpty()) {
+                    spec.output.forEach { ghostKeyViews[it.lowercaseChar()] = keyView }
+                    spec.label.forEach { if (it.isLetterOrDigit()) ghostKeyViews[it.lowercaseChar()] = keyView }
                 }
 
                 keyView.setOnTouchListener { v, event ->
@@ -621,8 +636,7 @@ class TypewriterInputMethodService : InputMethodService() {
                 if (index < text.length) {
                     val ch = text[index]
                     ic.commitText(ch.toString(), 1)
-                    val normX = ((ch.code % 14) + 0.5f) / 14f
-                    mechanismView.triggerLeverAtNormalizedX(normX)
+                    animateGhostKey(ch)
                     if (prefs.getBoolean("sound", true) && ch != ' ') {
                         TypewriterSound.playClick()
                     }
@@ -726,6 +740,41 @@ class TypewriterInputMethodService : InputMethodService() {
             }
         }
     }
+
+    /**
+     * Visually strikes the matching on-screen key during Ghost Mode voice typing.
+     * The metal lever, chrome keycap and key travel animate together for every character.
+     */
+    private fun animateGhostKey(ch: Char) {
+        val key = ghostKeyViews[ch.lowercaseChar()] ?: ghostKeyViews[ch]
+        if (key == null) {
+            mechanismView.triggerLeverAtNormalizedX(0.5f)
+            return
+        }
+        val pressBg = ghostKeyPressBackgrounds[key]
+        if (pressBg != null) key.background = pressBg
+        key.animate().cancel()
+        key.animate()
+            .scaleX(0.91f)
+            .scaleY(0.91f)
+            .translationY(dp(3).toFloat())
+            .setDuration(45L)
+            .withEndAction {
+                handler.postDelayed({
+                    if (!isFinishingKeyboardView()) {
+                        ghostKeyBaseBackgrounds[key]?.let { key.background = it }
+                    }
+                    key.animate().scaleX(1f).scaleY(1f).translationY(0f).setDuration(85L).start()
+                }, 75L)
+            }
+            .start()
+        val x = if (rowsContainer.width > 0) {
+            (key.left + key.width / 2f) / rowsContainer.width.toFloat()
+        } else 0.5f
+        mechanismView.triggerLeverAtNormalizedX(x.coerceIn(0f, 1f))
+    }
+
+    private fun isFinishingKeyboardView(): Boolean = !::rowsContainer.isInitialized || !rowsContainer.isAttachedToWindow
 
     private fun handleBackspace() {
         val ic = currentInputConnection ?: return
