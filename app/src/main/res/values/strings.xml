@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Ghost Typewriter</string>
+    <string name="ime_name">Ghost Typewriter (Avro • Probhat • EN)</string>
+    <string name="subtype_en">English (QWERTY)</string>
+    <string name="subtype_bn_avro">বাংলা (অভ্র ফোনেটিক)</string>
+    <string name="subtype_bn_probhat">বাংলা (প্রভাত)</string>
+</resources>
